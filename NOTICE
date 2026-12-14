@@ -2,12 +2,13 @@ SPARKTLS Embedded
 =================
 
 Copyright (c) 2026, Florian Fischer
+Copyright (c) 2026, Jon Andrew
 SPARKTLS Embedded is licensed under the BSD 3-Clause License. See LICENSE.
 
-This library is a clean-room ZFP / `light`-compatible Pure Ada 2022 / SPARK
-embedded TLS 1.3 implementation inspired by `SPARKTLS`, with zero C code, zero
-RecordFlux-generated sources, zero heap allocation, and zero OS/filesystem
-dependencies.
+This library is derived from `SPARKTLS` (`docandrew/SPARKTLS`, Copyright (c)
+2026 Jon Andrew), re-engineered for ZFP / `light` bare-metal targets with zero
+C code, zero RecordFlux-generated sources, zero heap allocation, and zero
+OS/filesystem dependencies.
 
 Vendored Third-Party Crypto Units (Pure Ada / SPARK)
 ----------------------------------------------------
