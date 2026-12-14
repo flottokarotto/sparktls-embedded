@@ -1,0 +1,16 @@
+with "../../sparktls_embedded.gpr";
+
+project Native_Tests is
+
+   for Source_Dirs use (".", "../fixtures");
+   for Object_Dir use "obj/" & external ("TLS_PQ_KEX", "disabled");
+   for Exec_Dir use "bin";
+   for Main use ("test_runner.adb");
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-g", "-O2", "-fno-tree-vrp", "-gnatwa");
+   end Compiler;
+
+end Native_Tests;

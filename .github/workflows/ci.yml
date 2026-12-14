@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, embedded]
+  pull_request:
+    branches: [master, main, embedded]
+
+env:
+  ALIRE_VERSION: 2.1.0
+
+jobs:
+  native-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Alire & GNAT Native
+        uses: alire-project/setup-alire@v3
+        with:
+          version: ${{ env.ALIRE_VERSION }}
+          toolchain: gnat_native^15,gprbuild
+
+      - name: Build library variants (contracts enabled)
+        run: |
+          gprbuild -P sparktls_embedded.gpr -XTLS_PQ_KEX=disabled -XTLS_CIPHER_AES_GCM=disabled -XTLS_CONTRACTS=enabled -j0
+          gprbuild -P sparktls_embedded.gpr -XTLS_PQ_KEX=disabled -XTLS_CIPHER_AES_GCM=enabled  -XTLS_CONTRACTS=enabled -j0
+          gprbuild -P sparktls_embedded.gpr -XTLS_PQ_KEX=enabled  -XTLS_CIPHER_AES_GCM=disabled -XTLS_CONTRACTS=enabled -j0
+          gprbuild -P sparktls_embedded.gpr -XTLS_PQ_KEX=enabled  -XTLS_CIPHER_AES_GCM=enabled  -XTLS_CONTRACTS=enabled -j0
+
+      - name: Run native tests (classic X25519, contracts enabled)
+        run: |
+          gprbuild -P tests/native/native_tests.gpr -XTLS_PQ_KEX=disabled -XTLS_CONTRACTS=enabled -j0
+          ./tests/native/bin/test_runner
+
+      - name: Run native tests (hybrid X25519MLKEM768, contracts enabled)
+        run: |
+          gprbuild -P tests/native/native_tests.gpr -XTLS_PQ_KEX=enabled -XTLS_CONTRACTS=enabled -j0
+          ./tests/native/bin/test_runner
+
+      - name: Build OpenSSL interop binaries
+        run: |
+          gprbuild -P tests/interop/interop.gpr -XTLS_PQ_KEX=disabled -j0
+          gprbuild -P tests/interop/interop.gpr -XTLS_PQ_KEX=enabled -j0
+
+      - name: Run OpenSSL interop if OpenSSL >= 3.5 (with X25519MLKEM768)
+        run: |
+          if openssl list -kem-algorithms 2>/dev/null | grep -qi mlkem; then
+            ./tests/interop/run_interop.sh
+          else
+            echo "Skipping full PQ interop: host $(openssl version) does not support X25519MLKEM768 (requires OpenSSL 3.5+)"
+          fi
+
+  arm-cortex-m-qemu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Alire & GNAT ARM ELF
+        uses: alire-project/setup-alire@v3
+        with:
+          version: ${{ env.ALIRE_VERSION }}
+          toolchain: gnat_arm_elf^15,gprbuild
+
+      - name: Install QEMU ARM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends qemu-system-arm
+
+      - name: Cross-build Cortex-M3/M4 targets and run QEMU lm3s6965evb mTLS loopback
+        run: ./examples/qemu_lm3s/run_qemu_test.sh

@@ -1,0 +1,70 @@
+with "../../sparktls_embedded.gpr";
+
+project Qemu_Lm3s is
+
+   type Main_Type is ("loopback", "client_size");
+   type Target_Type is ("lm3s6965evb", "stm32f4");
+
+   Main_Select : Main_Type   := external ("MAIN", "loopback");
+   Target_Name : Target_Type := external ("TARGET", "lm3s6965evb");
+
+   for Source_Dirs use (".", "../../tests/fixtures");
+   for Object_Dir use
+     "obj/" & Main_Select & "/" & Target_Name & "/" &
+     external ("TLS_PQ_KEX", "disabled") & "_aes_" &
+     external ("TLS_CIPHER_AES_GCM", "enabled");
+   for Exec_Dir use "bin";
+   for Create_Missing_Dirs use "True";
+
+   for Target use "arm-eabi";
+   for Languages use ("Ada");
+
+   case Target_Name is
+      when "lm3s6965evb" =>
+         for Runtime ("Ada") use "light-lm3s";
+      when "stm32f4" =>
+         for Runtime ("Ada") use "light-stm32f4";
+   end case;
+
+   case Main_Select is
+      when "loopback" =>
+         for Main use ("main_loopback.adb");
+         for Excluded_Source_Files use ("main_client_size.adb");
+      when "client_size" =>
+         for Main use ("main_client_size.adb");
+         for Excluded_Source_Files use ("main_loopback.adb");
+   end case;
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022",
+         "-gnatw.X",
+         "-Os",
+         "-fno-tree-vrp",
+         "-gnatn",
+         "-gnatp",
+         "-ffunction-sections",
+         "-fdata-sections",
+         "-fstack-usage");
+   end Compiler;
+
+   Stack_Flag := ();
+   case Target_Name is
+      when "lm3s6965evb" =>
+         Stack_Flag := ("-Wl,--defsym=__stack_size=12288");
+      when "stm32f4" =>
+         Stack_Flag := ("-Wl,--defsym=__stack_size=49152");
+   end case;
+
+   package Linker is
+      for Default_Switches ("Ada") use
+        ("-Wl,--gc-sections",
+         "-Wl,--print-memory-usage") & Stack_Flag;
+   end Linker;
+
+   package Builder is
+      for Switches ("Ada") use ("-j0");
+      for Executable_Suffix use ".elf";
+   end Builder;
+
+end Qemu_Lm3s;
