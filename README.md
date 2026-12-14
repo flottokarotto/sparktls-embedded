@@ -1,4 +1,5 @@
 # SPARKTLS Embedded
+Derived from https://github.com/docandrew/SPARKTLS
 
 Minimalist, ZFP / `light`-runtime-compatible **TLS 1.3 (RFC 8446)** library in **100% Pure Ada 2022 / SPARK**, with optional hybrid post-quantum key exchange (**`X25519MLKEM768`**, `0x11EC`) against "Harvest Now, Decrypt Later" attacks.
 
