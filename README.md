@@ -1,5 +1,5 @@
 # SPARKTLS Embedded
-Derived from https://github.com/docandrew/SPARKTLS
+> Derived from [SPARKTLS](https://github.com/docandrew/SPARKTLS) by Jon Andrew, re-engineered for bare-metal ZFP / `light` targets without C code, RecordFlux, heap allocation, or OS dependencies.
 
 Minimalist, ZFP / `light`-runtime-compatible **TLS 1.3 (RFC 8446)** library in **100% Pure Ada 2022 / SPARK**, with optional hybrid post-quantum key exchange (**`X25519MLKEM768`**, `0x11EC`) against "Harvest Now, Decrypt Later" attacks.
 
@@ -189,6 +189,9 @@ Zero unproved Initialization, Non-Aliasing, Termination, or Data Dependency chec
     └── interop/                   # OpenSSL 3.5+ interoperability test harness
 ```
 
-## License
+## License & Credits
 
 BSD 3-Clause License — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
+- Derived from [SPARKTLS](https://github.com/docandrew/SPARKTLS) by Jon Andrew.
+- Vendored pure-Ada/SPARK cryptographic subsets: `SPARKNaCl`, `SPARKTLSCrypto`, `sparkmlkem`, and `libkeccak` (see [`vendor/VERSIONS.txt`](vendor/VERSIONS.txt)).
