@@ -85,7 +85,15 @@ is
 
    --  SPARKNaCl introduces this function to combine Hash and Reduce into
    --  a single call. Former procedure Reduce removed.
+   function Reduce_Digest (D : in Bytes_64) return Bytes_32
+     with Pure_Function,
+          Global => null;
+
    function Hash_Reduce (M : in Byte_Seq) return Bytes_32
+     with Pure_Function,
+          Global => null;
+
+   function Scalar_Is_Canonical (S : in Bytes_32) return Boolean
      with Pure_Function,
           Global => null;
 
@@ -728,16 +736,14 @@ is
       return R;
    end ModL;
 
-   function Hash_Reduce (M : in Byte_Seq) return Bytes_32
+   function Reduce_Digest (D : in Bytes_64) return Bytes_32
    is
-      R : Digest;
       X : I64_Seq_64;
    begin
-      Hash (R, M);
       X := (others => 0);
       for I in Index_64 loop
          pragma Loop_Optimize (No_Unroll);
-         X (I) := I64 (R (I));
+         X (I) := I64 (D (I));
          pragma Loop_Invariant
            (for all K in Index_64 range 0 .. I => X (K) in I64_Byte);
       end loop;
@@ -746,7 +752,29 @@ is
         (for all K in Index_64 => X (K) in I64_Byte);
 
       return ModL (X);
+   end Reduce_Digest;
+
+   function Hash_Reduce (M : in Byte_Seq) return Bytes_32
+   is
+      R : Digest;
+   begin
+      Hash (R, M);
+      return Reduce_Digest (R);
    end Hash_Reduce;
+
+   function Scalar_Is_Canonical (S : in Bytes_32) return Boolean
+   is
+   begin
+      for I in reverse Index_32 loop
+         pragma Loop_Optimize (No_Unroll);
+         if S (I) < Byte (L (I)) then
+            return True;
+         elsif S (I) > Byte (L (I)) then
+            return False;
+         end if;
+      end loop;
+      return False;
+   end Scalar_Is_Canonical;
 
    procedure Unpackneg (R  :    out GF_Vector_4;
                         OK :    out Boolean;
@@ -1136,5 +1164,40 @@ is
       Sanitize_GF_Vector_4 (Q);
       pragma Unreferenced (T, P, Q);
    end Open;
+
+   procedure Verify_Digest (Status :    out Boolean;
+                            H_RAM  : in     Bytes_64;
+                            Sig    : in     Bytes_64;
+                            PK     : in     Signing_PK)
+   is
+      T     : Bytes_32;
+      H_Red : Bytes_32;
+      P, Q  : GF_Vector_4;
+   begin
+      if not Scalar_Is_Canonical (Sig (32 .. 63)) then
+         Status := False;
+         return;
+      end if;
+
+      Unpackneg (Q, Status, Serialize (PK));
+      if not Status then
+         Sanitize_GF_Vector_4 (Q);
+         return;
+      end if;
+
+      H_Red := Reduce_Digest (H_RAM);
+      P     := Scalarmult (Q, H_Red);
+      Q     := Scalarbase (Sig (32 .. 63));
+      P     := P + Q;
+      T     := Pack (P);
+
+      Status := Equal (Sig (0 .. 31), T);
+
+      Sanitize (T);
+      Sanitize (H_Red);
+      Sanitize_GF_Vector_4 (P);
+      Sanitize_GF_Vector_4 (Q);
+      pragma Unreferenced (T, H_Red, P, Q);
+   end Verify_Digest;
 
 end SPARKNaCl.Sign;

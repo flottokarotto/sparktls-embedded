@@ -26,4 +26,10 @@ is
    procedure Hash_512_Core (Output :    out Bytes_64;
                             IV     : in     Bytes_64;
                             M      : in     Byte_Seq);
+
+   procedure Hashblocks_512
+     (X : in out Bytes_64;
+      M : in     Byte_Seq)
+     with Global => null,
+          Always_Terminates;
 end SPARKNaCl.Hashing.SHA2_Common;

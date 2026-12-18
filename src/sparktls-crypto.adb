@@ -51,6 +51,28 @@ is
       SPARKTLSCrypto.Hashing.SHA256.Hash (Digest, Data);
    end SHA256_Hash;
 
+   procedure SHA512_Init (Ctx : out SHA512_Context) is
+   begin
+      SPARKNaCl.Hashing.SHA512.Init (Ctx);
+   end SHA512_Init;
+
+   procedure SHA512_Update (Ctx : in out SHA512_Context; Data : Byte_Seq) is
+   begin
+      if Data'Length > 0 then
+         SPARKNaCl.Hashing.SHA512.Update (Ctx, Data);
+      end if;
+   end SHA512_Update;
+
+   procedure SHA512_Final (Ctx : in out SHA512_Context; Digest : out Bytes_64) is
+   begin
+      SPARKNaCl.Hashing.SHA512.Final (Ctx, Digest);
+   end SHA512_Final;
+
+   procedure SHA512_Hash (Data : Byte_Seq; Digest : out Bytes_64) is
+   begin
+      SPARKNaCl.Hashing.SHA512.Hash (Digest, Data);
+   end SHA512_Hash;
+
    procedure HMAC_SHA256
      (Key    : Byte_Seq;
       Msg    : Byte_Seq;
@@ -154,35 +176,77 @@ is
       SPARKNaCl.Sanitize (SM);
    end Ed25519_Sign;
 
+   procedure Ed25519_Verify_Wipe (Ctx : out Ed25519_Verify_Context) is
+   begin
+      SPARKNaCl.Hashing.SHA512.Sanitize (Ctx.Hash_Ctx);
+      SPARKNaCl.Sanitize (Ctx.PK);
+      SPARKNaCl.Sanitize (Ctx.Sig);
+      Ctx.Active := False;
+   end Ed25519_Verify_Wipe;
+
+   procedure Ed25519_Verify_Init
+     (Ctx : out Ed25519_Verify_Context;
+      PK  : Bytes_32;
+      Sig : Bytes_64)
+   is
+   begin
+      SHA512_Init (Ctx.Hash_Ctx);
+      Ctx.PK := PK;
+      Ctx.Sig := Sig;
+      Ctx.Active := True;
+      SHA512_Update (Ctx.Hash_Ctx, Sig (0 .. 31));
+      SHA512_Update (Ctx.Hash_Ctx, PK);
+   end Ed25519_Verify_Init;
+
+   procedure Ed25519_Verify_Update
+     (Ctx  : in out Ed25519_Verify_Context;
+      Data : Byte_Seq)
+   is
+   begin
+      if not Ctx.Active then
+         return;
+      end if;
+      if Data'Length > 0 then
+         SHA512_Update (Ctx.Hash_Ctx, Data);
+      end if;
+   end Ed25519_Verify_Update;
+
+   procedure Ed25519_Verify_Final
+     (Ctx   : in out Ed25519_Verify_Context;
+      Valid : out Boolean)
+   is
+      H_RAM   : Bytes_64 := (others => 0);
+      Sign_PK : SPARKNaCl.Sign.Signing_PK;
+      OK      : Boolean := False;
+   begin
+      Valid := False;
+      if not Ctx.Active then
+         Ed25519_Verify_Wipe (Ctx);
+         return;
+      end if;
+
+      SHA512_Final (Ctx.Hash_Ctx, H_RAM);
+      SPARKNaCl.Sign.PK_From_Bytes (Ctx.PK, Sign_PK);
+      SPARKNaCl.Sign.Verify_Digest (OK, H_RAM, Ctx.Sig, Sign_PK);
+      Valid := OK;
+
+      Ed25519_Verify_Wipe (Ctx);
+      SPARKNaCl.Sanitize (H_RAM);
+      SPARKNaCl.Sign.Sanitize (Sign_PK);
+   end Ed25519_Verify_Final;
+
    function Ed25519_Verify
      (PK  : Bytes_32;
       Msg : Byte_Seq;
       Sig : Bytes_64) return Boolean
    is
-      Sign_PK : SPARKNaCl.Sign.Signing_PK;
-      M_Len   : constant N32 := N32 (Msg'Length);
-      SM      : Byte_Seq (0 .. Max_Sign_Bytes + 63) := (others => 0);
-      M_Out   : Byte_Seq (0 .. Max_Sign_Bytes + 63) := (others => 0);
-      Out_Len : I32 := 0;
-      Status  : Boolean := False;
+      Ctx   : Ed25519_Verify_Context;
+      Valid : Boolean := False;
    begin
-      if M_Len = 0 then
-         return False;
-      end if;
-      SPARKNaCl.Sign.PK_From_Bytes (PK, Sign_PK);
-      for I in Bytes_64'Range loop
-         SM (I) := Sig (I);
-      end loop;
-      for I in 0 .. M_Len - 1 loop
-         SM (64 + I) := Msg (I);
-      end loop;
-      SPARKNaCl.Sign.Open
-        (M      => M_Out (0 .. M_Len + 63),
-         Status => Status,
-         MLen   => Out_Len,
-         SM     => SM (0 .. M_Len + 63),
-         PK     => Sign_PK);
-      return Status and then Out_Len = I32 (M_Len);
+      Ed25519_Verify_Init (Ctx, PK, Sig);
+      Ed25519_Verify_Update (Ctx, Msg);
+      Ed25519_Verify_Final (Ctx, Valid);
+      return Valid;
    end Ed25519_Verify;
 
 end SPARKTLS.Crypto;

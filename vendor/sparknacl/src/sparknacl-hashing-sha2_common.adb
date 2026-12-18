@@ -51,16 +51,6 @@ is
       16#5fcb6fab3ad6faec#, 16#6c44198c4a475817#);
 
    --------------------------------------------------------
-   --  Local Subprogram Declarations
-   --------------------------------------------------------
-
-   procedure Hashblocks_512
-     (X : in out Bytes_64;
-      M : in     Byte_Seq)
-     with Global => null,
-          Always_Terminates;
-
-   --------------------------------------------------------
    --  Local Subprogram Bodies
    --------------------------------------------------------
 

@@ -5,16 +5,6 @@ package body SPARKNaCl.Hashing.SHA512
 is
    pragma Warnings (GNATProve, Off, "pragma * ignored (not yet supported)");
 
-   IV_512 : constant Bytes_64 :=
-     (16#6a#, 16#09#, 16#e6#, 16#67#, 16#f3#, 16#bc#, 16#c9#, 16#08#,
-      16#bb#, 16#67#, 16#ae#, 16#85#, 16#84#, 16#ca#, 16#a7#, 16#3b#,
-      16#3c#, 16#6e#, 16#f3#, 16#72#, 16#fe#, 16#94#, 16#f8#, 16#2b#,
-      16#a5#, 16#4f#, 16#f5#, 16#3a#, 16#5f#, 16#1d#, 16#36#, 16#f1#,
-      16#51#, 16#0e#, 16#52#, 16#7f#, 16#ad#, 16#e6#, 16#82#, 16#d1#,
-      16#9b#, 16#05#, 16#68#, 16#8c#, 16#2b#, 16#3e#, 16#6c#, 16#1f#,
-      16#1f#, 16#83#, 16#d9#, 16#ab#, 16#fb#, 16#41#, 16#bd#, 16#6b#,
-      16#5b#, 16#e0#, 16#cd#, 16#19#, 16#13#, 16#7e#, 16#21#, 16#79#);
-
    --------------------------------------------------------
    --  Local subprogram declarations
    --------------------------------------------------------
@@ -51,5 +41,97 @@ is
       Hash_512 (R, M);
       return R;
    end Hash;
+
+   procedure Init (Ctx : out Context)
+   is
+   begin
+      Ctx.State   := IV_512;
+      Ctx.Buffer  := (others => 0);
+      Ctx.Buf_Len := 0;
+      Ctx.Total   := 0;
+   end Init;
+
+   procedure Update (Ctx  : in out Context;
+                     Data : in     Byte_Seq)
+   is
+      Pos       : N32;
+      Remaining : N32;
+      Space     : N32;
+   begin
+      if Data'Length = 0 then
+         return;
+      end if;
+
+      Pos       := Data'First;
+      Remaining := N32 (Data'Length);
+
+      if Ctx.Buf_Len > 0 then
+         Space := 128 - Ctx.Buf_Len;
+         if Remaining < Space then
+            Ctx.Buffer (Ctx.Buf_Len .. Ctx.Buf_Len + Remaining - 1) :=
+              Data (Pos .. Pos + Remaining - 1);
+            Ctx.Buf_Len := Ctx.Buf_Len + Remaining;
+            Ctx.Total   := Ctx.Total + U64 (Remaining);
+            return;
+         end if;
+         Ctx.Buffer (Ctx.Buf_Len .. 127) := Data (Pos .. Pos + Space - 1);
+         Hashblocks_512 (Ctx.State, Ctx.Buffer);
+         Pos         := Pos + Space;
+         Remaining   := Remaining - Space;
+         Ctx.Buf_Len := 0;
+      end if;
+
+      if Remaining >= 128 then
+         declare
+            Full_Blocks : constant N32 := (Remaining / 128) * 128;
+         begin
+            Hashblocks_512 (Ctx.State, Data (Pos .. Pos + Full_Blocks - 1));
+            Pos       := Pos + Full_Blocks;
+            Remaining := Remaining - Full_Blocks;
+         end;
+      end if;
+
+      if Remaining > 0 then
+         Ctx.Buffer (0 .. Remaining - 1) := Data (Pos .. Pos + Remaining - 1);
+         Ctx.Buf_Len := Remaining;
+      end if;
+
+      Ctx.Total := Ctx.Total + U64 (Data'Length);
+   end Update;
+
+   procedure Final (Ctx    : in out Context;
+                    Output :    out Digest)
+   is
+      P : N32;
+   begin
+      Ctx.Buffer (Ctx.Buf_Len) := 16#80#;
+      P := Ctx.Buf_Len + 1;
+
+      if P > 112 then
+         for I in P .. 127 loop
+            Ctx.Buffer (I) := 0;
+         end loop;
+         Hashblocks_512 (Ctx.State, Ctx.Buffer);
+         P := 0;
+      end if;
+
+      for I in P .. 118 loop
+         Ctx.Buffer (I) := 0;
+      end loop;
+
+      Ctx.Buffer (119) := Byte (Shift_Right (Ctx.Total, 61));
+      Ctx.Buffer (120 .. 127) := Big_Endian_Unpack (Shift_Left (Ctx.Total, 3));
+      Hashblocks_512 (Ctx.State, Ctx.Buffer);
+      Output := Ctx.State;
+   end Final;
+
+   procedure Sanitize (Ctx : out Context)
+   is
+   begin
+      SPARKNaCl.Sanitize (Ctx.State);
+      SPARKNaCl.Sanitize (Ctx.Buffer);
+      Ctx.Buf_Len := 0;
+      Ctx.Total   := 0;
+   end Sanitize;
 
 end SPARKNaCl.Hashing.SHA512;

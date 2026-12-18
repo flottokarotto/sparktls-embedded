@@ -129,6 +129,277 @@ procedure Test_Runner is
          Check (not Crypto.Ed25519_Verify (PK, Msg, Sig), "Ed25519 rejects tampered signature");
       end;
 
+      --  SHA-512 streaming KATs & boundary tests
+      declare
+         ABC : constant Byte_Seq (0 .. 2) := (16#61#, 16#62#, 16#63#);
+         Empty_Msg : constant Byte_Seq (1 .. 0) := (others => 0);
+         Exp_Empty : constant Bytes_64 :=
+           (16#CF#, 16#83#, 16#E1#, 16#35#, 16#7E#, 16#EF#, 16#B8#, 16#BD#,
+            16#F1#, 16#54#, 16#28#, 16#50#, 16#D6#, 16#6D#, 16#80#, 16#07#,
+            16#D6#, 16#20#, 16#E4#, 16#05#, 16#0B#, 16#57#, 16#15#, 16#DC#,
+            16#83#, 16#F4#, 16#A9#, 16#21#, 16#D3#, 16#6C#, 16#E9#, 16#CE#,
+            16#47#, 16#D0#, 16#D1#, 16#3C#, 16#5D#, 16#85#, 16#F2#, 16#B0#,
+            16#FF#, 16#83#, 16#18#, 16#D2#, 16#87#, 16#7E#, 16#EC#, 16#2F#,
+            16#63#, 16#B9#, 16#31#, 16#BD#, 16#47#, 16#41#, 16#7A#, 16#81#,
+            16#A5#, 16#38#, 16#32#, 16#7A#, 16#F9#, 16#27#, 16#DA#, 16#3E#);
+         Exp_ABC : constant Bytes_64 :=
+           (16#DD#, 16#AF#, 16#35#, 16#A1#, 16#93#, 16#61#, 16#7A#, 16#BA#,
+            16#CC#, 16#41#, 16#73#, 16#49#, 16#AE#, 16#20#, 16#41#, 16#31#,
+            16#12#, 16#E6#, 16#FA#, 16#4E#, 16#89#, 16#A9#, 16#7E#, 16#A2#,
+            16#0A#, 16#9E#, 16#EE#, 16#E6#, 16#4B#, 16#55#, 16#D3#, 16#9A#,
+            16#21#, 16#92#, 16#99#, 16#2A#, 16#27#, 16#4F#, 16#C1#, 16#A8#,
+            16#36#, 16#BA#, 16#3C#, 16#23#, 16#A3#, 16#FE#, 16#EB#, 16#BD#,
+            16#45#, 16#4D#, 16#44#, 16#23#, 16#64#, 16#3C#, 16#E8#, 16#0E#,
+            16#2A#, 16#9A#, 16#C9#, 16#4F#, 16#A5#, 16#4C#, 16#A4#, 16#9F#);
+         D1, D2   : Bytes_64;
+         Ctx      : Crypto.SHA512_Context;
+         Boundary_Lens : constant array (1 .. 6) of N32 := (111, 112, 127, 128, 129, 256);
+         Buf      : Byte_Seq (10 .. 265);
+         All_Match : Boolean := True;
+      begin
+         Crypto.SHA512_Hash (Empty_Msg, D1);
+         Check (Crypto.CT_Equal (D1, Exp_Empty), "SHA-512('') one-shot");
+         Crypto.SHA512_Init (Ctx);
+         Crypto.SHA512_Update (Ctx, Empty_Msg);
+         Crypto.SHA512_Final (Ctx, D2);
+         Check (Crypto.CT_Equal (D2, Exp_Empty), "SHA-512('') streaming");
+
+         Crypto.SHA512_Hash (ABC, D1);
+         Check (Crypto.CT_Equal (D1, Exp_ABC), "SHA-512('abc') one-shot");
+         Crypto.SHA512_Init (Ctx);
+         Crypto.SHA512_Update (Ctx, ABC (0 .. 0));
+         Crypto.SHA512_Update (Ctx, ABC (1 .. 2));
+         Crypto.SHA512_Final (Ctx, D2);
+         Check (Crypto.CT_Equal (D2, Exp_ABC), "SHA-512('abc') streaming");
+
+         for I in Buf'Range loop
+            Buf (I) := Byte ((Natural (I) * 73 + 5) mod 256);
+         end loop;
+
+         for L of Boundary_Lens loop
+            declare
+               Slice : Byte_Seq renames Buf (Buf'First .. Buf'First + L - 1);
+               Pos   : N32 := Slice'First;
+            begin
+               Crypto.SHA512_Hash (Slice, D1);
+               Crypto.SHA512_Init (Ctx);
+               while Pos <= Slice'Last loop
+                  declare
+                     Step : constant N32 := N32'Min (7, Slice'Last - Pos + 1);
+                  begin
+                     Crypto.SHA512_Update (Ctx, Slice (Pos .. Pos + Step - 1));
+                     Pos := Pos + Step;
+                  end;
+               end loop;
+               Crypto.SHA512_Final (Ctx, D2);
+               if not Crypto.CT_Equal (D1, D2) then
+                  All_Match := False;
+               end if;
+            end;
+         end loop;
+         Check (All_Match, "SHA-512 streaming matches one-shot across 111..256 B boundaries");
+      end;
+
+      --  RFC 8032 Section 7.1 Ed25519 vectors & Streaming Bootloader Firmware Verification
+      declare
+         T1_PK : constant Bytes_32 :=
+           (16#D7#, 16#5A#, 16#98#, 16#01#, 16#82#, 16#B1#, 16#0A#, 16#B7#,
+            16#D5#, 16#4B#, 16#FE#, 16#D3#, 16#C9#, 16#64#, 16#07#, 16#3A#,
+            16#0E#, 16#E1#, 16#72#, 16#F3#, 16#DA#, 16#A6#, 16#23#, 16#25#,
+            16#AF#, 16#02#, 16#1A#, 16#68#, 16#F7#, 16#07#, 16#51#, 16#1A#);
+         T1_Sig : constant Bytes_64 :=
+           (16#E5#, 16#56#, 16#43#, 16#00#, 16#C3#, 16#60#, 16#AC#, 16#72#,
+            16#90#, 16#86#, 16#E2#, 16#CC#, 16#80#, 16#6E#, 16#82#, 16#8A#,
+            16#84#, 16#87#, 16#7F#, 16#1E#, 16#B8#, 16#E5#, 16#D9#, 16#74#,
+            16#D8#, 16#73#, 16#E0#, 16#65#, 16#22#, 16#49#, 16#01#, 16#55#,
+            16#5F#, 16#B8#, 16#82#, 16#15#, 16#90#, 16#A3#, 16#3B#, 16#AC#,
+            16#C6#, 16#1E#, 16#39#, 16#70#, 16#1C#, 16#F9#, 16#B4#, 16#6B#,
+            16#D2#, 16#5B#, 16#F5#, 16#F0#, 16#59#, 16#5B#, 16#BE#, 16#24#,
+            16#65#, 16#51#, 16#41#, 16#43#, 16#8E#, 16#7A#, 16#10#, 16#0B#);
+         T2_PK : constant Bytes_32 :=
+           (16#3D#, 16#40#, 16#17#, 16#C3#, 16#E8#, 16#43#, 16#89#, 16#5A#,
+            16#92#, 16#B7#, 16#0A#, 16#A7#, 16#4D#, 16#1B#, 16#7E#, 16#BC#,
+            16#9C#, 16#98#, 16#2C#, 16#CF#, 16#2E#, 16#C4#, 16#96#, 16#8C#,
+            16#C0#, 16#CD#, 16#55#, 16#F1#, 16#2A#, 16#F4#, 16#66#, 16#0C#);
+         T2_Sig : constant Bytes_64 :=
+           (16#92#, 16#A0#, 16#09#, 16#A9#, 16#F0#, 16#D4#, 16#CA#, 16#B8#,
+            16#72#, 16#0E#, 16#82#, 16#0B#, 16#5F#, 16#64#, 16#25#, 16#40#,
+            16#A2#, 16#B2#, 16#7B#, 16#54#, 16#16#, 16#50#, 16#3F#, 16#8F#,
+            16#B3#, 16#76#, 16#22#, 16#23#, 16#EB#, 16#DB#, 16#69#, 16#DA#,
+            16#08#, 16#5A#, 16#C1#, 16#E4#, 16#3E#, 16#15#, 16#99#, 16#6E#,
+            16#45#, 16#8F#, 16#36#, 16#13#, 16#D0#, 16#F1#, 16#1D#, 16#8C#,
+            16#38#, 16#7B#, 16#2E#, 16#AE#, 16#B4#, 16#30#, 16#2A#, 16#EE#,
+            16#B0#, 16#0D#, 16#29#, 16#16#, 16#12#, 16#BB#, 16#0C#, 16#00#);
+         T3_PK : constant Bytes_32 :=
+           (16#FC#, 16#51#, 16#CD#, 16#8E#, 16#62#, 16#18#, 16#A1#, 16#A3#,
+            16#8D#, 16#A4#, 16#7E#, 16#D0#, 16#02#, 16#30#, 16#F0#, 16#58#,
+            16#08#, 16#16#, 16#ED#, 16#13#, 16#BA#, 16#33#, 16#03#, 16#AC#,
+            16#5D#, 16#EB#, 16#91#, 16#15#, 16#48#, 16#90#, 16#80#, 16#25#);
+         T3_Sig : constant Bytes_64 :=
+           (16#62#, 16#91#, 16#D6#, 16#57#, 16#DE#, 16#EC#, 16#24#, 16#02#,
+            16#48#, 16#27#, 16#E6#, 16#9C#, 16#3A#, 16#BE#, 16#01#, 16#A3#,
+            16#0C#, 16#E5#, 16#48#, 16#A2#, 16#84#, 16#74#, 16#3A#, 16#44#,
+            16#5E#, 16#36#, 16#80#, 16#D7#, 16#DB#, 16#5A#, 16#C3#, 16#AC#,
+            16#18#, 16#FF#, 16#9B#, 16#53#, 16#8D#, 16#16#, 16#F2#, 16#90#,
+            16#AE#, 16#67#, 16#F7#, 16#60#, 16#98#, 16#4D#, 16#C6#, 16#59#,
+            16#4A#, 16#7C#, 16#15#, 16#E9#, 16#71#, 16#6E#, 16#D2#, 16#8D#,
+            16#C0#, 16#27#, 16#BE#, 16#CE#, 16#EA#, 16#1E#, 16#C4#, 16#0A#);
+         --  OpenSSL 3.5.5 signature over 65,536-byte pattern ((I * 31 + 17) mod 256)
+         FW_Sig : constant Bytes_64 :=
+           (16#0B#, 16#5B#, 16#41#, 16#2B#, 16#24#, 16#B1#, 16#F1#, 16#2D#,
+            16#72#, 16#ED#, 16#96#, 16#9F#, 16#57#, 16#9F#, 16#F3#, 16#7F#,
+            16#E6#, 16#9C#, 16#FA#, 16#8D#, 16#79#, 16#33#, 16#55#, 16#D6#,
+            16#F5#, 16#54#, 16#93#, 16#FE#, 16#AE#, 16#D7#, 16#CD#, 16#6A#,
+            16#CB#, 16#F2#, 16#25#, 16#1E#, 16#2B#, 16#32#, 16#B5#, 16#9A#,
+            16#D6#, 16#F8#, 16#C5#, 16#4C#, 16#CB#, 16#8F#, 16#B6#, 16#B9#,
+            16#B8#, 16#37#, 16#A5#, 16#B1#, 16#33#, 16#09#, 16#C1#, 16#81#,
+            16#D1#, 16#6C#, 16#69#, 16#A1#, 16#C7#, 16#0B#, 16#A0#, 16#05#);
+
+         Empty_Msg : constant Byte_Seq (1 .. 0) := (others => 0);
+         T2_Msg    : constant Byte_Seq (0 .. 0) := (0 => 16#72#);
+         T3_Msg    : constant Byte_Seq (0 .. 1) := (16#AF#, 16#82#);
+         Ctx       : Crypto.Ed25519_Verify_Context;
+         Valid     : Boolean;
+
+         FW_Size   : constant N32 := 65536;
+         Chunk     : Byte_Seq (5 .. 260) := (others => 0);  --  256 B chunk, non-zero 'First
+
+         function Verify_FW_Stream
+           (PK         : Bytes_32;
+            Sig        : Bytes_64;
+            Total_Len  : N32;
+            Flip_Idx   : I32;
+            Unaligned  : Boolean) return Boolean
+         is
+            C         : Crypto.Ed25519_Verify_Context;
+            Offset    : N32 := 0;
+            Step_Sizes : constant array (0 .. 7) of N32 := (1, 7, 111, 112, 127, 128, 129, 255);
+            Step_Idx  : Natural := 0;
+            Res       : Boolean := False;
+         begin
+            Crypto.Ed25519_Verify_Init (C, PK, Sig);
+            if Unaligned then
+               Crypto.Ed25519_Verify_Update (C, Empty_Msg);
+            end if;
+            while Offset < Total_Len loop
+               declare
+                  Want : constant N32 :=
+                    (if Unaligned then Step_Sizes (Step_Idx) else 256);
+                  Take : constant N32 := N32'Min (Want, Total_Len - Offset);
+               begin
+                  for K in 0 .. Take - 1 loop
+                     declare
+                        Idx : constant N32 := Offset + K;
+                        B   : Byte := Byte ((Natural (Idx) * 31 + 17) mod 256);
+                     begin
+                        if I32 (Idx) = Flip_Idx then
+                           B := B xor 16#01#;
+                        end if;
+                        Chunk (Chunk'First + K) := B;
+                     end;
+                  end loop;
+                  Crypto.Ed25519_Verify_Update (C, Chunk (Chunk'First .. Chunk'First + Take - 1));
+                  Offset := Offset + Take;
+                  Step_Idx := (Step_Idx + 1) mod Step_Sizes'Length;
+               end;
+            end loop;
+            Crypto.Ed25519_Verify_Final (C, Res);
+            return Res;
+         end Verify_FW_Stream;
+      begin
+         --  RFC 8032 TEST 1 (empty message)
+         Check (Crypto.Ed25519_Verify (T1_PK, Empty_Msg, T1_Sig), "RFC 8032 TEST 1 one-shot");
+         Crypto.Ed25519_Verify_Init (Ctx, T1_PK, T1_Sig);
+         Crypto.Ed25519_Verify_Update (Ctx, Empty_Msg);
+         Crypto.Ed25519_Verify_Final (Ctx, Valid);
+         Check (Valid and then not Crypto.Ed25519_Verify_Is_Active (Ctx),
+                "RFC 8032 TEST 1 streaming");
+
+         --  RFC 8032 TEST 2 (1-byte message)
+         Check (Crypto.Ed25519_Verify (T2_PK, T2_Msg, T2_Sig), "RFC 8032 TEST 2 one-shot");
+         Crypto.Ed25519_Verify_Init (Ctx, T2_PK, T2_Sig);
+         Crypto.Ed25519_Verify_Update (Ctx, T2_Msg);
+         Crypto.Ed25519_Verify_Final (Ctx, Valid);
+         Check (Valid, "RFC 8032 TEST 2 streaming");
+
+         --  RFC 8032 TEST 3 (2-byte message, 1 byte per Update)
+         Crypto.Ed25519_Verify_Init (Ctx, T3_PK, T3_Sig);
+         Crypto.Ed25519_Verify_Update (Ctx, T3_Msg (0 .. 0));
+         Crypto.Ed25519_Verify_Update (Ctx, T3_Msg (1 .. 1));
+         Crypto.Ed25519_Verify_Final (Ctx, Valid);
+         Check (Valid, "RFC 8032 TEST 3 streaming 1-byte chunks");
+
+         --  64 KB simulated bootloader firmware stream (exceeds Max_Sign_Bytes by 32x)
+         Check (Verify_FW_Stream (T1_PK, FW_Sig, FW_Size, -1, False),
+                "Bootloader 64 KB firmware stream (256 B chunks)");
+         Check (Verify_FW_Stream (T1_PK, FW_Sig, FW_Size, -1, True),
+                "Bootloader 64 KB firmware stream (unaligned 1..255 B chunks)");
+
+         --  Single-bit flips at start, middle, end
+         Check (not Verify_FW_Stream (T1_PK, FW_Sig, FW_Size, 0, False),
+                "Bootloader rejects 1-bit flip at offset 0");
+         Check (not Verify_FW_Stream (T1_PK, FW_Sig, FW_Size, 32768, False),
+                "Bootloader rejects 1-bit flip at offset 32768");
+         Check (not Verify_FW_Stream (T1_PK, FW_Sig, FW_Size, 65535, False),
+                "Bootloader rejects 1-bit flip at offset 65535");
+
+         --  Truncated & extended stream
+         Check (not Verify_FW_Stream (T1_PK, FW_Sig, FW_Size - 1, -1, False),
+                "Bootloader rejects truncated 65535 B stream");
+         Check (not Verify_FW_Stream (T1_PK, FW_Sig, FW_Size + 1, -1, False),
+                "Bootloader rejects extended 65537 B stream");
+
+         --  Non-canonical S checks (malleable S + L, S = L, S = 0xFF..FF)
+         declare
+            L_Bytes : constant Bytes_32 :=
+              (16#ED#, 16#D3#, 16#F5#, 16#5C#, 16#1A#, 16#63#, 16#12#, 16#58#,
+               16#D6#, 16#9C#, 16#F7#, 16#A2#, 16#DE#, 16#F9#, 16#DE#, 16#14#,
+               16#00#, 16#00#, 16#00#, 16#00#, 16#00#, 16#00#, 16#00#, 16#00#,
+               16#00#, 16#00#, 16#00#, 16#00#, 16#00#, 16#00#, 16#00#, 16#10#);
+            Malleable_Sig : Bytes_64 := FW_Sig;
+            Sig_Eq_L      : Bytes_64 := FW_Sig;
+            Sig_All_FF    : Bytes_64 := FW_Sig;
+            Carry         : Unsigned_16 := 0;
+         begin
+            for I in Bytes_32'Range loop
+               Carry := Unsigned_16 (Malleable_Sig (32 + I)) + Unsigned_16 (L_Bytes (I)) + Carry;
+               Malleable_Sig (32 + I) := Byte (Carry and 16#FF#);
+               Carry := Shift_Right (Carry, 8);
+               Sig_Eq_L (32 + I) := L_Bytes (I);
+               Sig_All_FF (32 + I) := 16#FF#;
+            end loop;
+            Check (not Verify_FW_Stream (T1_PK, Malleable_Sig, FW_Size, -1, False),
+                   "Bootloader rejects non-canonical S + L signature");
+            Check (not Verify_FW_Stream (T1_PK, Sig_Eq_L, FW_Size, -1, False),
+                   "Bootloader rejects S = L signature");
+            Check (not Verify_FW_Stream (T1_PK, Sig_All_FF, FW_Size, -1, False),
+                   "Bootloader rejects S = 0xFF..FF signature");
+         end;
+
+         --  Invalid public key & context lifecycle safety
+         declare
+            Bad_PK    : constant Bytes_32 := (0 => 16#02#, others => 16#00#);  --  y=2 invalid curve point
+            Fresh_Ctx : Crypto.Ed25519_Verify_Context;
+         begin
+            Check (not Verify_FW_Stream (Bad_PK, FW_Sig, FW_Size, -1, False),
+                   "Bootloader rejects non-curve public key");
+
+            Crypto.Ed25519_Verify_Final (Fresh_Ctx, Valid);
+            Check (not Valid, "Ed25519_Verify_Final rejects uninitialized context");
+
+            Crypto.Ed25519_Verify_Init (Ctx, T1_PK, T1_Sig);
+            Crypto.Ed25519_Verify_Final (Ctx, Valid);
+            Check (Valid, "Ed25519_Verify_Final succeeds once");
+            Crypto.Ed25519_Verify_Final (Ctx, Valid);
+            Check (not Valid, "Ed25519_Verify_Final rejects stale reuse");
+
+            Crypto.Ed25519_Verify_Init (Ctx, T1_PK, T1_Sig);
+            Crypto.Ed25519_Verify_Wipe (Ctx);
+            Crypto.Ed25519_Verify_Final (Ctx, Valid);
+            Check (not Valid, "Ed25519_Verify_Wipe invalidates context");
+         end;
+      end;
+
       --  AEAD ChaCha20-Poly1305 & AES-128-GCM
       for Suite in Cipher_Suite range Suite_AES_128_GCM_SHA256 .. Suite_ChaCha20_Poly1305_SHA256 loop
          if Suite = Suite_ChaCha20_Poly1305_SHA256 or else AEAD.AES_GCM_Supported then

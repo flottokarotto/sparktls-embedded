@@ -9,6 +9,11 @@ Vendored minimal ZFP/light pure-Ada/SPARK crypto dependencies (zero Alire, zero 
    Included:      Core, Utils, Car, Stream (ChaCha20), MAC (Poly1305), AES,
                   Scalar (X25519 without base table), Sign (Ed25519),
                   Hashing.SHA512, Sanitize subunits.
+   Local additions:
+                  Hashing.SHA512 streaming Init/Update/Final/Sanitize (using
+                  exported SHA2_Common.Hashblocks_512) and Sign.Verify_Digest
+                  (detached pre-hashed Ed25519 verification with canonical
+                  S < L check).
    Excluded:      Debug/PDebug, Cryptobox, Secretbox, RFSB509, SHA256/SHA384, HKDF.
 
 2. sparktlscrypto (branch simple)

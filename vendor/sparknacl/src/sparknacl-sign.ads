@@ -63,6 +63,14 @@ is
                  SM'Last   = M'Last and
                  SM'Length >= Sign_Bytes;
 
+   --  Verify a detached 64-byte Ed25519 signature given the precomputed
+   --  512-bit challenge digest H_RAM = SHA-512(R || PK || M).
+   procedure Verify_Digest (Status :    out Boolean;
+                            H_RAM  : in     Bytes_64;
+                            Sig    : in     Bytes_64;
+                            PK     : in     Signing_PK)
+     with Global => null;
+
 private
    --  Note - also limited types here in the full view to ensure
    --  no assignment and pass-by-reference in the body.
